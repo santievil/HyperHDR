@@ -197,7 +197,7 @@ void InfiniteSmoothing::handleSignalInstanceSettingsChanged(settings::type type,
 			.smoothingFactor = static_cast<float>(obj["smoothingFactor"].toDouble(0.1)),
 			.stiffness = static_cast<float>(obj["stiffness"].toDouble(200)),
 			.damping = static_cast<float>(obj["damping"].toDouble(26)),
-			.updateDelayFrames = static_cast<double>(obj["updateDelay"].toInt(0)),
+			.updateDelayFrames = obj["updateDelay"].toInt(0),
 			.y_limit = static_cast<float>(obj["y_limit"].toDouble())
 			}
 		);

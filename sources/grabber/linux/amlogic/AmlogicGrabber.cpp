@@ -50,6 +50,7 @@
 #include <numeric>
 #include <QCoreApplication>
 #include <QByteArray>
+#include <QElapsedTimer>
 
 
 #include <grabber/linux/amlogic/AmlogicGrabber.h>
@@ -60,6 +61,8 @@ namespace {
 	const int  AMVIDEOCAP_WAIT_MAX_MS = 40;
 	const char DEFAULT_VIDEO_DEVICE[] = "/dev/amvideo";
 	const char DEFAULT_CAPTURE_DEVICE[] = "/dev/amvideocap0";
+	const qint64 HDR_PROBE_INTERVAL_MS = 300;
+	const qint64 HDR_PROBE_WINDOW_MS = 8000;
 }
 
 
@@ -80,7 +83,7 @@ AmlogicGrabber::AmlogicGrabber(const QString& device, const QString& configurati
 void AmlogicGrabber::setAutoToneMappingAML(bool enabled)
 {
     _autoToneMappingAML = enabled;
-    Info(_log, "AmlogicGrabber AutoToneMap = {}", _autoToneMappingAML  ? "ON" : "OFF");
+    Info(_log, "AmlogicGrabber AutoToneMap = {}", _autoToneMappingAML ? "ON" : "OFF");
 }
 
 void AmlogicGrabber::resetVariables()
@@ -92,11 +95,13 @@ void AmlogicGrabber::resetVariables()
 	_usingAmlogic = false;
 	_messageShow = false;
 	_currentHDRState = false;
+	_hdrProbeActive = false;
+	_lastHdrProbeMs = 0;
 }
 
 bool AmlogicGrabber::checkKodiHDRStatus()
 {
-	 const QString hdrStatusPath = "/sys/class/amhdmitx/amhdmitx0/hdmi_hdr_status";
+	const QString hdrStatusPath = "/sys/class/amhdmitx/amhdmitx0/hdmi_hdr_status";
     QFile file(hdrStatusPath);
 
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -108,18 +113,36 @@ bool AmlogicGrabber::checkKodiHDRStatus()
     QString status = file.readAll().trimmed();
     file.close();
 
-    bool isHDR = !status.isEmpty() && !status.startsWith("SDR", Qt::CaseInsensitive);
+    return !status.isEmpty() && !status.startsWith("SDR", Qt::CaseInsensitive);
+}
 
-    if (isHDR)
-    {
-        Info(_log, "HDR detected: {}", status.toStdString());
-    }
-    else
-    {
-        Debug(_log, "SDR mode active");
-    }
+void AmlogicGrabber::probeHdrState()
+{
+	const qint64 now = _hdrProbeClock.elapsed();
 
-    return isHDR;
+	if (now - _lastHdrProbeMs < HDR_PROBE_INTERVAL_MS)
+		return;
+
+	_lastHdrProbeMs = now;
+
+	const bool isHDR = checkKodiHDRStatus();
+
+	if (isHDR != _currentHDRState)
+	{
+		_currentHDRState = isHDR;
+		Info(_log, "HDR state changed to {:s} after {:d} ms", isHDR ? "HDR" : "SDR", static_cast<int>(now));
+		setHdrToneMappingEnabled(isHDR ? 1 : 0);
+	}
+
+	if (isHDR)
+	{
+		_hdrProbeActive = false;
+	}
+	else if (now >= HDR_PROBE_WINDOW_MS)
+	{
+		_hdrProbeActive = false;
+		Info(_log, "HDR probe window ended, staying in SDR");
+	}
 }
 
 QString AmlogicGrabber::GetSharedLut()
@@ -411,6 +434,7 @@ void AmlogicGrabber::grabFrame()
 						_usingAmlogic = !stopAmlogic();
 					}
 					_messageShow = false;
+					_hdrProbeActive = false;
 				}
 
 				// Capture framel
@@ -420,16 +444,17 @@ void AmlogicGrabber::grabFrame()
 					{
 						Info(_log, "Grabbing Amlogic");
 						_messageShow = true;
-						if (_autoToneMappingAML)
-						{
-							_currentHDRState = checkKodiHDRStatus();
-							if (_currentHDRState)                  		
-								setHdrToneMappingEnabled(1);
-							else
-								setHdrToneMappingEnabled(0);
-						}else
-							setHdrToneMappingEnabled(0);
+						_currentHDRState = false;
+						setHdrToneMappingEnabled(0);
+
+						_hdrProbeActive = _autoToneMappingAML;
+						_lastHdrProbeMs = -HDR_PROBE_INTERVAL_MS;
+						_hdrProbeClock.start();
 					}
+
+					if (_hdrProbeActive)
+						probeHdrState();
+
 					grabFrameAmlogic();
 				}
 				else {

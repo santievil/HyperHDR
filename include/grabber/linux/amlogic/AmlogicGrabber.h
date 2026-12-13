@@ -13,6 +13,7 @@
 #include <QMultiMap>
 #include <QTimer>
 #include <QSemaphore>
+#include <QElapsedTimer>
 
 // util includes
 #include <utils/PixelFormat.h>
@@ -85,6 +86,7 @@ private:
 	bool getAspectRatio(int& arW, int& arH);
 	bool setCapturedHeight();
 	bool checkKodiHDRStatus();
+	void probeHdrState();
 
 	MemoryBuffer<uint8_t> _amlFrame;
 	MemoryBuffer<uint8_t> _lastValidFrame;
@@ -101,4 +103,7 @@ private:
 	int			_handle;
 	bool _autoToneMappingAML;
 	bool _currentHDRState;
+	QElapsedTimer _hdrProbeClock;
+	bool _hdrProbeActive = false;
+	qint64 _lastHdrProbeMs = 0;
 };
